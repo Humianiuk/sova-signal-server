@@ -18,7 +18,19 @@ const {
 const app = express();
 const port = process.env.PORT || 3000;
 
-app.use(cors());
+// ============ ЖЕСТКАЯ НАСТРОЙКА CORS ДЛЯ CHROMIUM ============
+app.use((req, res, next) => {
+  res.header("Access-Control-Allow-Origin", "*");
+  res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+  res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization, x-admin-secret");
+  
+  // Если браузер (Chromium) присылает OPTIONS (проверку), сразу отвечаем 200 ОК
+  if (req.method === 'OPTIONS') {
+    return res.status(200).end();
+  }
+  next();
+});
+
 app.use(express.json({ limit: '1mb' }));
 app.use((req, res, next) => {
   console.log(`📡 Входящий запрос: ${req.method} ${req.originalUrl}`);
@@ -317,7 +329,6 @@ app.get('/api/products', async (req, res) => {
       attributes: { exclude: ['createdAt', 'updatedAt'] },
     });
 
-    res.set('Access-Control-Allow-Origin', '*');
     res.json({ total: products.length, products });
   } catch (error) {
     console.error(error);
@@ -333,7 +344,6 @@ app.get('/api/products/:code', async (req, res) => {
     });
     if (!product) return res.status(404).json({ error: 'Product not found' });
 
-    res.set('Access-Control-Allow-Origin', '*');
     res.json({ product });
   } catch (error) {
     console.error(error);
@@ -350,7 +360,6 @@ app.get('/api/bot/config/:product_code', async (req, res) => {
     });
     if (!product) return res.status(404).json({ error: 'Product not found' });
 
-    res.set('Access-Control-Allow-Origin', '*');
     res.json({
       broker_url: product.referral_url || '',
       referral_url: product.referral_url || '',
@@ -416,7 +425,6 @@ app.post('/api/license/demo', async (req, res) => {
 
     console.log('✅ Demo license created:', key, '| device:', device_id);
 
-    res.set('Access-Control-Allow-Origin', '*');
     res.json({
       status: 'ok',
       key: license.key,
@@ -520,7 +528,6 @@ app.post('/api/admin/product/delete', checkAdmin, async (req, res) => {
   }
 });
 
-
 // ============ TELEGRAM NOTIFICATIONS ============
 
 async function sendTelegram(message) {
@@ -544,7 +551,6 @@ async function sendTelegram(message) {
   }
 }
 
-
 // ============ ПЛАТЕЖИ (BePaid) ============
 
 app.post('/api/payment/create', async (req, res) => {
@@ -561,7 +567,6 @@ app.post('/api/payment/create', async (req, res) => {
     const plan = await Plan.findOne({ where: { code: plan_code } });
     if (!plan) return res.status(404).json({ error: 'Plan not found' });
 
-    // Если пришла custom_amount — используем её, иначе plan.price
     const priceValue = custom_amount ? parseFloat(custom_amount) : parseFloat(plan.price);
     const currencyValue = custom_currency || plan.currency;
     const amount = Math.round(priceValue * 100);
@@ -581,7 +586,7 @@ app.post('/api/payment/create', async (req, res) => {
             tracking_id: trackingId,
           },
           settings: {
-            notification_url: 'https://sova-signal-server.onrender.com/api/payment/webhook',
+            notification_url: 'https://api.sovabot.com/api/payment/webhook',
             return_url: 'https://sovabot.com/payment/success',
             agreement_toggle: {
               value: true,
@@ -649,7 +654,6 @@ app.post('/api/payment/create', async (req, res) => {
       tracking_id: trackingId,
     });
 
-    // Уведомление в Telegram — попытка оплаты
     sendTelegram(
       `💳 <b>Новая попытка оплаты</b>\n\n` +
       `📦 Продукт: ${product.name}\n` +
@@ -847,10 +851,8 @@ app.post('/api/payment/webhook', async (req, res) => {
 
     console.log('✅ ЛИЦЕНЗИЯ ВЫДАНА:', key, '| email:', email, '| product:', product_code);
 
-    // Отправляем письмо с ключом
     await sendLicenseEmail(email, key, product, plan, expiresAt);
 
-    // Уведомление в Telegram — оплата получена
     sendTelegram(
       `✅ <b>ОПЛАТА ПОЛУЧЕНА</b>\n\n` +
       `📦 Продукт: ${product.name}\n` +
@@ -861,7 +863,7 @@ app.post('/api/payment/webhook', async (req, res) => {
       `📅 До: ${expiresAt.toLocaleDateString('ru-RU')}`
     ).catch(() => {});
 
-res.status(200).json({ status: 'ok', license_key: key });
+    res.status(200).json({ status: 'ok', license_key: key });
   } catch (error) {
     console.error('Webhook error:', error);
     res.status(500).json({ error: 'Internal server error' });
@@ -1783,7 +1785,7 @@ app.get('/', async (req, res) => {
     res.json({
       message: 'SOVA Signal Server is running! 🚀',
       db: 'connected',
-      admin: 'https://sova-signal-server.onrender.com/admin',
+      admin: 'https://api.sovabot.com/admin',
       endpoints: {
         receive_signal: 'POST /api/receive_signal',
         get_signals: 'GET /api/get_signals',
@@ -1817,21 +1819,21 @@ app.get('/', async (req, res) => {
 
 // ============ START ============
 
+// 1. СНАЧАЛА ЗАПУСКАЕМ СЕРВЕР, ЧТОБЫ CADDY НЕ ВЫДАВАЛ ОШИБКУ 502
+app.listen(port, () => {
+  console.log(`🚀 SOVA Server on port ${port}`);
+  console.log(`🦉 Admin panel: /admin`);
+});
+
+// 2. ПОДКЛЮЧАЕМСЯ К БАЗЕ В ФОНОВОМ РЕЖИМЕ
 (async () => {
   try {
     await sequelize.authenticate();
-    console.log('✅ БД подключена');
+    console.log('✅ БД подключена (в фоне)');
     
-    // ЭТА СТРОКА АВТОМАТИЧЕСКИ СОЗДАСТ ВСЕ НУЖНЫЕ ТАБЛИЦЫ В НОВОЙ БАЗЕ
-    await sequelize.sync({ alter: true }); 
-    console.log('✅ Таблицы синхронизированы');
-
-    app.listen(port, () => {
-      console.log(`🚀 SOVA Server on port ${port}`);
-      console.log(`🦉 Admin panel: /admin`);
-    });
+    // СИНХРОНИЗАЦИЮ ОТКЛЮЧИЛИ (таблицы уже созданы, она вешала сервер при спящей базе)
+    // await sequelize.sync(); 
   } catch (err) {
-    console.error('❌ Не удалось подключиться к БД:', err.message);
-    process.exit(1);
+    console.error('⚠️ БД пока не отвечает (проснется при первом запросе):', err.message);
   }
 })();

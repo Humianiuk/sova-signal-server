@@ -551,6 +551,47 @@ async function sendTelegram(message) {
   }
 }
 
+// ============ ОБРАБОТКА ЗАЯВОК С САЙТА ============
+
+app.post('/api/contact', async (req, res) => {
+  try {
+    const data = req.body;
+    let message = `📩 <b>Новая заявка с сайта!</b>\n\n`;
+
+    // Определяем, с какой формы пришла заявка (по полю formType)
+    if (data.formType === 'b2b') {
+      message += `🏢 <b>B2B Запрос счёта</b>\n\n`;
+      message += `<b>Компания:</b> ${data.company || '—'}\n`;
+      message += `<b>УНП:</b> ${data.unp || '—'}\n`;
+      message += `<b>Адрес:</b> ${data.address || '—'}\n`;
+      message += `<b>Контактное лицо:</b> ${data.contactName || '—'} (${data.position || 'должность не указана'})\n`;
+      message += `<b>Email:</b> ${data.email || '—'}\n`;
+      message += `<b>Телефон:</b> ${data.phone || '—'}\n`;
+      message += `<b>Комментарий:</b> ${data.comment || '—'}\n`;
+    } else {
+      // Это заявка на услугу / лидогенерацию
+      message += `💼 <b>Заявка на услугу / лидогенерацию</b>\n\n`;
+      message += `<b>Имя:</b> ${data.name || '—'}\n`;
+      message += `<b>Компания:</b> ${data.company || '—'}\n`;
+      message += `<b>Email:</b> ${data.email || '—'}\n`;
+      message += `<b>Телефон:</b> ${data.phone || '—'}\n`;
+      message += `<b>Отрасль:</b> ${data.industry || '—'}\n`;
+      message += `<b>Регион:</b> ${data.region || '—'}\n`;
+      message += `<b>Пакет:</b> ${data.package || '—'}\n`;
+      message += `<b>Бюджет:</b> ${data.budget || '—'}\n`;
+      message += `<b>Комментарий:</b> ${data.comment || '—'}\n`;
+    }
+
+    // Отправляем в Telegram
+    await sendTelegram(message);
+
+    res.json({ status: 'ok', message: 'Заявка отправлена' });
+  } catch (error) {
+    console.error('Contact form error:', error);
+    res.status(500).json({ error: 'Ошибка сервера' });
+  }
+});
+
 // ============ ПЛАТЕЖИ (BePaid) ============
 
 app.post('/api/payment/create', async (req, res) => {

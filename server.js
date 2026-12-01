@@ -558,32 +558,33 @@ app.post('/api/contact', async (req, res) => {
     const data = req.body;
     let message = `📩 <b>Новая заявка с сайта!</b>\n\n`;
 
+    // Определяем, с какой формы пришла заявка (по полю formType)
     if (data.formType === 'b2b') {
       message += `🏢 <b>B2B Запрос счёта</b>\n\n`;
       message += `<b>Компания:</b> ${data.company || '—'}\n`;
       message += `<b>УНП:</b> ${data.unp || '—'}\n`;
       message += `<b>Адрес:</b> ${data.address || '—'}\n`;
-      message += `<b>Контактное лицо:</b> ${data.contactName || '—'}\n`;
+      message += `<b>Контактное лицо:</b> ${data.contactName || '—'} (${data.position || 'должность не указана'})\n`;
       message += `<b>Email:</b> ${data.email || '—'}\n`;
       message += `<b>Телефон:</b> ${data.phone || '—'}\n`;
       message += `<b>Комментарий:</b> ${data.comment || '—'}\n`;
     } else {
-      // Заявка на услугу (парсер, бот и т.д.)
-      message += `💼 <b>Заявка на услугу</b>\n`;
-      message += `<b>Услуга:</b> ${data.product_name || '—'}\n`;
-      message += `<b>Выбранный пакет:</b> ${data.package || 'Не выбран'}\n\n`;
+      // Это заявка на услугу / лидогенерацию
+      message += `💼 <b>Заявка на услугу / лидогенерацию</b>\n\n`;
       message += `<b>Имя:</b> ${data.name || '—'}\n`;
-      message += `<b>Контакт:</b> ${data.contact || '—'}\n`;
-      
-      // Добавляем поля лидогенерации, только если они были заполнены
-      if (data.industry) message += `<b>Отрасль:</b> ${data.industry}\n`;
-      if (data.region) message += `<b>Регион:</b> ${data.region}\n`;
-      if (data.budget) message += `<b>Бюджет:</b> ${data.budget}\n`;
-      
-      if (data.comment) message += `\n<b>Комментарий:</b>\n${data.comment}\n`;
+      message += `<b>Компания:</b> ${data.company || '—'}\n`;
+      message += `<b>Email:</b> ${data.email || '—'}\n`;
+      message += `<b>Телефон:</b> ${data.phone || '—'}\n`;
+      message += `<b>Отрасль:</b> ${data.industry || '—'}\n`;
+      message += `<b>Регион:</b> ${data.region || '—'}\n`;
+      message += `<b>Пакет:</b> ${data.package || '—'}\n`;
+      message += `<b>Бюджет:</b> ${data.budget || '—'}\n`;
+      message += `<b>Комментарий:</b> ${data.comment || '—'}\n`;
     }
 
+    // Отправляем в Telegram
     await sendTelegram(message);
+
     res.json({ status: 'ok', message: 'Заявка отправлена' });
   } catch (error) {
     console.error('Contact form error:', error);

@@ -551,6 +551,62 @@ async function sendTelegram(message) {
   }
 }
 
+// ============ LUCKY JET: ПРИЕМ ID ОТ БОТА (WEBHOOK) ============
+
+app.post('/api/telegram/luckyjet/webhook', async (req, res) => {
+  try {
+    const message = req.body.message;
+    
+    if (message && message.text) {
+      const text = message.text;
+      // Ищем ID (цифры в начале строки)
+      const match = text.match(/^(\d+)/);
+      
+      if (match && match[1]) {
+        const userId = match[1];
+        
+        // Сохраняем в базу (ON CONFLICT DO NOTHING - чтобы не было ошибки, если ID уже есть)
+        await sequelize.query(
+          `INSERT INTO luckyjet_ids (user_id) VALUES (:userId) ON CONFLICT (user_id) DO NOTHING;`,
+          { replacements: { userId } }
+        );
+        
+        console.log(`🎰 Зафиксирована регистрация Lucky Jet: ${userId}`);
+      }
+    }
+    
+    res.sendStatus(200); // Telegram требует ответ 200
+  } catch (error) {
+    console.error('LJ Webhook error:', error);
+    res.sendStatus(500);
+  }
+});
+
+// ============ LUCKY JET: ПРОВЕРКА ID ДЛЯ ПРОГРАММЫ ============
+
+app.post('/api/luckyjet/check_id', async (req, res) => {
+  try {
+    const { id } = req.body;
+    
+    if (!id) return res.status(400).json({ error: 'ID не передан' });
+
+    // Ищем ID в базе
+    const [results] = await sequelize.query(
+      `SELECT * FROM luckyjet_ids WHERE user_id = :id LIMIT 1;`,
+      { replacements: { id } }
+    );
+    
+    if (results.length > 0) {
+      res.json({ status: 'ok', message: 'ID найден' });
+    } else {
+      res.json({ status: 'not_found', message: 'Регистрация не найдена' });
+    }
+  } catch (error) {
+    console.error('Check ID error:', error);
+    res.status(500).json({ error: 'DB error' });
+  }
+});
+
 // ============ ОБРАБОТКА ЗАЯВОК С САЙТА ============
 
 app.post('/api/contact', async (req, res) => {
@@ -558,7 +614,6 @@ app.post('/api/contact', async (req, res) => {
     const data = req.body;
     let message = `📩 <b>Новая заявка с сайта!</b>\n\n`;
 
-    // Определяем, с какой формы пришла заявка (по полю formType)
     if (data.formType === 'b2b') {
       message += `🏢 <b>B2B Запрос счёта</b>\n\n`;
       message += `<b>Компания:</b> ${data.company || '—'}\n`;
@@ -569,7 +624,6 @@ app.post('/api/contact', async (req, res) => {
       message += `<b>Телефон:</b> ${data.phone || '—'}\n`;
       message += `<b>Комментарий:</b> ${data.comment || '—'}\n`;
     } else {
-      // Это заявка на услугу / лидогенерацию
       message += `💼 <b>Заявка на услугу / лидогенерацию</b>\n\n`;
       message += `<b>Имя:</b> ${data.name || '—'}\n`;
       message += `<b>Компания:</b> ${data.company || '—'}\n`;
@@ -582,9 +636,7 @@ app.post('/api/contact', async (req, res) => {
       message += `<b>Комментарий:</b> ${data.comment || '—'}\n`;
     }
 
-    // Отправляем в Telegram
     await sendTelegram(message);
-
     res.json({ status: 'ok', message: 'Заявка отправлена' });
   } catch (error) {
     console.error('Contact form error:', error);
@@ -1850,6 +1902,8 @@ app.get('/', async (req, res) => {
         admin_product_create: 'POST /api/admin/product/create',
         admin_product_update: 'POST /api/admin/product/update',
         admin_product_delete: 'POST /api/admin/product/delete',
+        luckyjet_webhook: 'POST /api/telegram/luckyjet/webhook',
+        luckyjet_check: 'POST /api/luckyjet/check_id',
       },
       stats: { total_signals: total },
     });
@@ -1866,12 +1920,22 @@ app.listen(port, () => {
   console.log(`🦉 Admin panel: /admin`);
 });
 
-// 2. ПОДКЛЮЧАЕМСЯ К БАЗЕ В ФОНОВОМ РЕЖИМЕ
+// 2. ПОДКЛЮЧАЕМСЯ К БАЗЕ В ФОНОВОМ РЕЖИМЕ И СОЗДАЕМ ТАБЛИЦУ
 (async () => {
   try {
     await sequelize.authenticate();
     console.log('✅ БД подключена (в фоне)');
     
+    // Создаем таблицу для ID Lucky Jet
+    await sequelize.query(`
+      CREATE TABLE IF NOT EXISTS luckyjet_ids (
+        id SERIAL PRIMARY KEY,
+        user_id VARCHAR(255) UNIQUE NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+    console.log('✅ Таблица luckyjet_ids готова');
+
     // СИНХРОНИЗАЦИЮ ОТКЛЮЧИЛИ (таблицы уже созданы, она вешала сервер при спящей базе)
     // await sequelize.sync(); 
   } catch (err) {

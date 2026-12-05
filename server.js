@@ -607,6 +607,65 @@ app.post('/api/luckyjet/check_id', async (req, res) => {
   }
 });
 
+// ============ 1WIN: ГЛОБАЛЬНЫЙ POSTBACK ============
+
+app.get('/api/1win/postback', async (req, res) => {
+  try {
+    // 1win передает данные через query parameters (GET-запрос)
+    const { event, user_id, amount, country } = req.query;
+
+    console.log(`📨 Postback от 1win: event=${event}, user_id=${user_id}, amount=${amount || '—'}`);
+
+    // Обрабатываем только события с ID игрока
+    if (user_id) {
+      
+      // --- 1. РЕГИСТРАЦИЯ ---
+      if (event === 'registration') {
+        // Записываем ID в базу (чтобы ваша программа могла его проверить)
+        const [result] = await sequelize.query(
+          `INSERT INTO luckyjet_ids (user_id) VALUES (:userId) ON CONFLICT (user_id) DO NOTHING RETURNING id;`,
+          { replacements: { userId: user_id } }
+        );
+        
+        // Если result есть, значит запись действительно была добавлена (не дубль)
+        if (result && result.length > 0) {
+            console.log(`🎰 Зафиксирована регистрация 1win: ${user_id}`);
+            
+            // Отправляем уведомление вам в Telegram
+            const countryStr = country ? `\n🌍 Страна: ${country}` : '';
+            await sendTelegram(
+              `🆕 <b>Новая регистрация в 1win!</b>\n\n` +
+              `🆔 ID игрока: <code>${user_id}</code>${countryStr}\n` +
+              `📅 Время: ${new Date().toLocaleString('ru-RU')}`
+            );
+        } else {
+            console.log(`ℹ️ Игрок ${user_id} уже есть в базе (пропускаем уведомление)`);
+        }
+      }
+      
+      // --- 2. ДЕПОЗИТ (Опционально) ---
+      else if (event === 'deposit' || event === 'first_deposit') {
+        // Если хотите получать уведомления о депозитах
+        console.log(`💰 Депозит от 1win: ${user_id}, сумма: ${amount}`);
+        
+        await sendTelegram(
+          `💰 <b>Депозит в 1win!</b>\n\n` +
+          `🆔 ID игрока: <code>${user_id}</code>\n` +
+          `💵 Сумма: <b>${amount || '—'}</b>\n` +
+          `📅 Время: ${new Date().toLocaleString('ru-RU')}`
+        );
+      }
+    }
+
+    // Обязательно отвечаем 1win статусом 200 OK, чтобы они считали постбэк доставленным
+    res.status(200).send('OK');
+    
+  } catch (error) {
+    console.error('❌ 1win Postback error:', error);
+    res.status(500).send('Error');
+  }
+});
+
 // ============ ОБРАБОТКА ЗАЯВОК С САЙТА ============
 
 app.post('/api/contact', async (req, res) => {
